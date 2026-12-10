@@ -34,6 +34,7 @@ This demo application shows basic usage of the ATOM VPN SDK, to help developers 
         - [Connection with Dedicated IP](#connection-with-dedicated-ip)
         - [Connection with Multiple Protocols (Auto-Retry Functionality)](#connection-with-multiple-protocols-auto-retry-functionality)
         - [Connection with On Demand Custom Rules](#connection-with-on-demand-custom-rules)
+        - [Always On VPN](#always-on-vpn)
 - [Cancel VPN Connection](#cancel-vpn-connection)
 - [Disconnect VPN Connection](#disconnect-vpn-connection)
 - [Remove VPN Profile](#remove-vpn-profile)
@@ -718,8 +719,78 @@ onDemandConfiguration.OnDemandCustomRules = rules;
 - If `SSIDMatch` is `nil` or empty, the rule applies to all networks of the specified interface type.
 - The `probeURL` is used to test connectivity before applying connection rules.
 - Ensure that `onDemandRulesEnabled` is set to `YES` for any On-Demand functionality to work.
+- Custom rules are ignored while `alwaysOnEnable` is `YES`. Set `alwaysOnEnable` to `NO` to use custom rules (see [Always On VPN](#always-on-vpn)).
 
 For more information, please see the inline documentation of `AtomOnDemandConfiguration` and `AtomOnDemandRule` classes.
+
+#### Always On VPN
+
+Always On keeps the user protected without any action from them. When it is enabled, the system (NetworkExtension's VPN On Demand) automatically starts the VPN whenever the device has network connectivity on the selected interface, and reconnects it if the tunnel drops or the network changes.
+
+Always On is configured through the `alwaysOnEnable` property of `AtomOnDemandConfiguration`.
+
+##### Key Properties
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `onDemandRulesEnabled` | BOOL | `NO` | Master switch for every On Demand feature. Must be `YES`, otherwise `alwaysOnEnable` is ignored and On Demand is turned off on the VPN profile. |
+| `alwaysOnEnable` | BOOL | `NO` | Turns Always On VPN on or off. |
+| `alwaysOnType` | AtomOnDemandRuleInterfaceType | `Any` | The network interface on which the VPN is kept on. |
+
+**alwaysOnType values**
+
+| Value | Behavior |
+|---|---|
+| `Any` | Connects the VPN on any network interface. |
+| `WiFi` | Connects the VPN only when the device is on Wi-Fi. |
+| `Cellular` | Connects the VPN only when the device is on cellular data. |
+
+##### Enable Always On
+
+Set the configuration on `AtomManager` before calling Connect. The SDK applies the rule to the VPN profile while connecting.
+
+```ruby
+AtomOnDemandConfiguration *onDemandConfiguration = [[AtomOnDemandConfiguration alloc] init];
+onDemandConfiguration.onDemandRulesEnabled = YES;
+onDemandConfiguration.alwaysOnEnable = YES;
+onDemandConfiguration.alwaysOnType = Any; // Optional, Any is the default
+
+[[AtomManager sharedInstance] setOnDemandConfiguration:onDemandConfiguration];
+
+AtomProperties *properties = [[AtomProperties alloc] initWithCountry:@"<#country#>" protocol:@"<#protocol#>"];
+[[AtomManager sharedInstance] connectWithProperties:properties completion:^(NSString *success) {}
+errorBlock:^(NSError *error) {}];
+```
+
+##### Turn Always On on or off for an existing connection
+
+To change the setting on the VPN profile that is already installed, without reconnecting, update the configuration and call `updateOnDemandVpnStatusWithCompletion:errorBlock:`.
+
+```ruby
+AtomOnDemandConfiguration *onDemandConfiguration = [AtomManager sharedInstance].onDemandConfiguration ?: [[AtomOnDemandConfiguration alloc] init];
+onDemandConfiguration.onDemandRulesEnabled = YES;
+onDemandConfiguration.alwaysOnEnable = isAlwaysOnSwitchOn; // YES to enable, NO to disable
+
+[[AtomManager sharedInstance] setOnDemandConfiguration:onDemandConfiguration];
+[[AtomManager sharedInstance] updateOnDemandVpnStatusWithCompletion:^(NSString * _Nullable success) {
+    NSLog(@"Always On updated");
+} errorBlock:^(NSError * _Nullable error) {
+    NSLog(@"Always On update failed: %@", error.localizedDescription);
+}];
+```
+
+##### Behavior
+
+- **Precedence:** `alwaysOnEnable` takes priority over the other On Demand options. When it is `YES`, `isOnDemandCustomRulesEnabled` / `OnDemandCustomRules` and `trustedWifi` / `unTrustedWifi` are not applied. The configured interface becomes the only connect rule.
+- **Disconnect:** Calling `disconnectVPN` turns On Demand off on the VPN profile, so the system does not reconnect the VPN after the user disconnects. The rule is applied again on the next `connectWithProperties` call as long as `alwaysOnEnable` is still `YES`.
+- **Updating while connecting:** If `updateOnDemandVpnStatusWithCompletion:errorBlock:` is called while the VPN is connecting, neither block is called. The rule is applied when the connection is established.
+- **No VPN profile:** If no VPN profile is installed yet, `updateOnDemandVpnStatusWithCompletion:errorBlock:` returns an error with the message "VPN profile does not exist". Connect once first, or set the configuration before connecting.
+
+##### Important Notes
+
+- **WireGuard is not supported.** On Demand rules, including Always On, are not applied to WireGuard connections. In this case `updateOnDemandVpnStatusWithCompletion:errorBlock:` calls the success block with an empty string and makes no change to the profile. Always On works with IKEv2, IPSec, TCP and UDP.
+- `Ethernet` is not available on iOS.
+- `AtomManager` still has an older `vpnAlwaysOn` property. Use `AtomOnDemandConfiguration.alwaysOnEnable` instead, and do not set both.
 
 For more information on all connection types, please see the inline documentation of AtomProperties class.
 
